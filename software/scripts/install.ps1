@@ -1,0 +1,183 @@
+﻿#Requires -Version 5.1
+# Opens several Claude accounts side by side: one shortcut (and one terminal command) per account.
+# Without -Name it shows a window. The first name is the account already open in Claude; it may be empty.
+param(
+    [AllowEmptyString()][string[]]$Name,
+    [switch]$NoCli,
+    [string[]]$ShortcutDir = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')),
+    [string]$BinDir = "$env:LOCALAPPDATA\Microsoft\WindowsApps",
+    [string]$DataDir = "$env:LOCALAPPDATA\multi-claude-desktop"
+)
+$ErrorActionPreference = 'Stop'
+$gui = -not $PSBoundParameters.ContainsKey('Name')
+$title = 'multi-claude-desktop'
+$marker = 'rem multi-claude-desktop'
+
+$text = @{
+    Intro     = 'Name your accounts. Anything works: a code (work), a user name or a nickname.'
+    First     = 'Account already open in Claude (optional):'
+    Other     = 'New account:'
+    More      = 'One more (optional):'
+    Cli       = 'Also add terminal commands for Claude Code (claude-work ...)'
+    Install   = 'Install'
+    NoClaude  = "The current (MSIX) version of Claude Desktop was not found; the older .exe version does not work with this. Install it from https://claude.com/download, open it once, then run this again."
+    NoName    = 'Enter a name for at least one new account.'
+    BadName   = 'This name cannot be used (too long, or contains < > : " / \ | ? *):'
+    SameName  = 'These names are too similar, pick another one:'
+    Reserved  = 'This name is reserved, pick another one:'
+    Created   = 'Created:'
+    Skipped   = 'Already there, left unchanged:'
+    OpenNow   = "Open the new accounts now and sign in?`n`nChoose to continue with e-mail and type the code. Browser sign-in (Google, SSO) may return to the other Claude window."
+}
+if ((Get-UICulture).TwoLetterISOLanguageName -eq 'tr' -or (Get-Culture).TwoLetterISOLanguageName -eq 'tr') {
+    $text = @{
+        Intro     = 'Hesaplarına isim ver. İstediğin olur: kod (work), kullanıcı adı veya hitap ismi.'
+        First     = 'Claude''da zaten açık olan hesap (isteğe bağlı):'
+        Other     = 'Yeni hesap:'
+        More      = 'Bir tane daha (isteğe bağlı):'
+        Cli       = 'Claude Code için terminal komutları da ekle (claude-work ...)'
+        Install   = 'Kur'
+        NoClaude  = "Claude Desktop'ın güncel (MSIX) sürümü bulunamadı; eski .exe sürümü bununla çalışmaz. https://claude.com/download adresinden kur, bir kez aç, sonra bunu tekrar çalıştır."
+        NoName    = 'En az bir yeni hesap için isim yaz.'
+        BadName   = 'Bu isim kullanılamaz (çok uzun ya da < > : " / \ | ? * içeriyor):'
+        SameName  = 'Bu isimler birbirine çok benziyor, başka bir isim seç:'
+        Reserved  = 'Bu isim ayrılmış, başka bir isim seç:'
+        Created   = 'Oluşturuldu:'
+        Skipped   = 'Zaten vardı, dokunulmadı:'
+        OpenNow   = "Yeni hesapları şimdi açıp giriş yapmak ister misin?`n`nE-posta ile devam et ve gelen kodu yaz. Tarayıcıyla giriş (Google, SSO) öteki Claude penceresine dönebilir."
+    }
+}
+
+# "İş Hesabı" -> "is-hesabi": used in folder and command names.
+function ConvertTo-Slug([string]$Value, [int]$Index) {
+    $plain = $Value.Replace([string][char]0x131, 'i').Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', ''
+    $slug = ($plain.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+    if ($slug) { $slug } else { "account-$Index" }
+}
+
+# Returns one object per account, or throws a message the user can act on.
+function Get-Account([string[]]$Names) {
+    $accounts = @()
+    for ($i = 0; $i -lt $Names.Count; $i++) {
+        $label = "$($Names[$i])".Trim()
+        if (-not $label) { continue }
+        if ($label.Length -gt 40 -or $label.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { throw "$($text.BadName) $label" }
+        $slug = ConvertTo-Slug $label ($i + 1)
+        if ($accounts | Where-Object { $_.Slug -eq $slug }) { throw "$($text.SameName) $label" }
+        # claude-desktop.exe and friends live in the same folder and would win over our .cmd.
+        if (Test-Path -LiteralPath "$env:LOCALAPPDATA\Microsoft\WindowsApps\claude-$slug.exe") { throw "$($text.Reserved) $label" }
+        $accounts += [pscustomobject]@{ Label = $label; Slug = $slug; IsNew = ($i -gt 0) }
+    }
+    if (-not ($accounts | Where-Object { $_.IsNew })) { throw $text.NoName }
+    $accounts
+}
+
+# The icon comes from the installed app and is kept outside its versioned folder, so updates do not break it.
+function Export-ClaudeIcon([string]$Path) {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -Namespace MultiClaude -Name Native -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint PrivateExtractIcons(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint count, uint flags);'
+    $exe = Join-Path (Get-AppxPackage -Name Claude | Select-Object -First 1).InstallLocation 'app\Claude.exe'
+    $sizes = 16, 24, 32, 48, 256
+    $images = foreach ($size in $sizes) {
+        $handles = New-Object IntPtr[] 1
+        $ids = New-Object uint32[] 1
+        [void][MultiClaude.Native]::PrivateExtractIcons($exe, 0, $size, $size, $handles, $ids, 1, 0)
+        $png = New-Object IO.MemoryStream
+        [Drawing.Icon]::FromHandle($handles[0]).ToBitmap().Save($png, [Drawing.Imaging.ImageFormat]::Png)
+        , $png.ToArray()
+    }
+    $stream = New-Object IO.MemoryStream
+    $writer = New-Object IO.BinaryWriter $stream
+    foreach ($value in 0, 1, $sizes.Count) { $writer.Write([uint16]$value) }
+    $offset = 6 + 16 * $sizes.Count
+    for ($i = 0; $i -lt $sizes.Count; $i++) {
+        $side = [byte]($sizes[$i] % 256) # 0 means 256 in the ICO format
+        foreach ($value in $side, $side, 0, 0) { $writer.Write([byte]$value) }
+        foreach ($value in 1, 32) { $writer.Write([uint16]$value) }
+        $writer.Write([uint32]$images[$i].Length)
+        $writer.Write([uint32]$offset)
+        $offset += $images[$i].Length
+    }
+    foreach ($image in $images) { $writer.Write([byte[]]$image) }
+    [IO.File]::WriteAllBytes($Path, $stream.ToArray())
+}
+
+function Install-Account($Accounts, [bool]$Cli) {
+    # The alias stays the same across Claude updates; the WindowsApps package path does not.
+    $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\claude-desktop.exe"
+    if (-not (Test-Path -LiteralPath $alias)) { throw $text.NoClaude }
+
+    New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+    $icon = Join-Path $DataDir 'claude.ico'
+    # Without the icon the shortcuts still work, so a failure here must not stop the setup.
+    if (-not (Test-Path -LiteralPath $icon)) { try { Export-ClaudeIcon $icon } catch { Write-Warning "icon: $_" } }
+
+    $created = @(); $skipped = @()
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($account in $Accounts) {
+        foreach ($dir in $ShortcutDir) {
+            $final = Join-Path $dir "Claude ($($account.Label)).lnk"
+            if (Test-Path -LiteralPath $final) { $skipped += $final; continue }
+            # WScript.Shell can mangle non-ANSI file names, so save as ASCII and rename.
+            $temp = Join-Path $dir "multi-claude-$($account.Slug)-tmp.lnk"
+            $link = $shell.CreateShortcut($temp)
+            $link.TargetPath = $alias
+            if ($account.IsNew) { $link.Arguments = "--user-data-dir=`"$env:APPDATA\Claude-profile-$($account.Slug)`"" }
+            if (Test-Path -LiteralPath $icon) { $link.IconLocation = "$icon,0" }
+            $link.WorkingDirectory = $HOME
+            $link.Save()
+            Rename-Item -LiteralPath $temp -NewName (Split-Path $final -Leaf)
+            $created += $final
+        }
+        if ($Cli) {
+            $command = Join-Path $BinDir "claude-$($account.Slug).cmd"
+            if (Test-Path -LiteralPath $command) { $skipped += $command; continue }
+            $lines = @('@echo off', $marker, 'setlocal')
+            if ($account.IsNew) { $lines += "set `"CLAUDE_CONFIG_DIR=%USERPROFILE%\.claude-$($account.Slug)`"" }
+            $lines += 'call claude %*'
+            Set-Content -LiteralPath $command -Value $lines -Encoding Ascii
+            $created += $command
+        }
+    }
+    [pscustomobject]@{ Created = $created; Skipped = $skipped }
+}
+
+if (-not $gui) { return Install-Account (Get-Account $Name) (-not $NoCli) }
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[Windows.Forms.Application]::EnableVisualStyles()
+$form = New-Object Windows.Forms.Form -Property @{
+    Text = $title; AutoScaleMode = 'Font'; Font = (New-Object Drawing.Font 'Segoe UI', 10); ClientSize = (New-Object Drawing.Size 460, 370)
+    FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; StartPosition = 'CenterScreen'
+}
+$form.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $text.Intro; Left = 16; Top = 14; Width = 428; Height = 44 }))
+$top = 62
+$boxes = foreach ($caption in $text.First, $text.Other, $text.More, $text.More) {
+    # The label comes right before its box, so screen readers announce it as the box name.
+    $form.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $caption; Left = 16; Top = $top; Width = 428; Height = 20 }))
+    $box = New-Object Windows.Forms.TextBox -Property @{ Left = 16; Top = $top + 21; Width = 428; MaxLength = 40 }
+    $form.Controls.Add($box)
+    $box
+    $top += 57
+}
+$cliBox = New-Object Windows.Forms.CheckBox -Property @{ Text = $text.Cli; Left = 16; Top = $top; Width = 428; Height = 24; Checked = [bool](Get-Command claude -ErrorAction SilentlyContinue) }
+$button = New-Object Windows.Forms.Button -Property @{ Text = $text.Install; Left = 324; Top = $top + 32; Width = 120; Height = 34 }
+$form.Controls.AddRange(@($cliBox, $button))
+$form.AcceptButton = $button
+$form.Add_Shown({ $boxes[1].Select() })
+$button.Add_Click({
+    try {
+        $accounts = @(Get-Account ($boxes | ForEach-Object { $_.Text }))
+        $result = Install-Account $accounts $cliBox.Checked
+        $message = ''
+        if ($result.Created) { $message += "$($text.Created)`n" + (($result.Created | Split-Path -Leaf | Select-Object -Unique) -join "`n") + "`n`n" }
+        if ($result.Skipped) { $message += "$($text.Skipped)`n" + (($result.Skipped | Split-Path -Leaf | Select-Object -Unique) -join "`n") + "`n`n" }
+        if ([Windows.Forms.MessageBox]::Show($form, $message + $text.OpenNow, $title, 'YesNo', 'Information') -eq 'Yes') {
+            foreach ($account in $accounts | Where-Object { $_.IsNew }) { Invoke-Item -LiteralPath (Join-Path $ShortcutDir[0] "Claude ($($account.Label)).lnk") }
+        }
+        $form.Close()
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($form, $_.Exception.Message, $title, 'OK', 'Warning')
+    }
+})
+[void]$form.ShowDialog()
