@@ -37,3 +37,5 @@ jobs:
           Copy-Item 'C:\Program Files\Git\git-bash.exe' "$package\app\Claude.exe"
           function global:Get-AppxPackage { [pscustomobject]@{ InstallLocation = "$env:RUNNER_TEMP\claude-package" } }
           .\software\tests\install.test.ps1
+          # A failed check throws before this line; the leftover code comes from the test's fake command.
+          exit 0
