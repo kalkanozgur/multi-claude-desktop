@@ -1,0 +1,41 @@
+# On every PR and push to main: script analysis and the installer self-check.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Analyze scripts
+        shell: pwsh
+        run: |
+          $found = Invoke-ScriptAnalyzer -Path software -Recurse -Severity Error, ParseError
+          $found | Format-Table -AutoSize
+          if ($found) { exit 1 }
+      - name: Installer self-check
+        shell: powershell
+        run: |
+          # Claude Desktop is not on the runner: stand in for its alias, package and (coloured) icon.
+          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\claude-desktop.exe"
+          if (-not (Test-Path -LiteralPath $alias)) { New-Item -ItemType File -Path $alias -Force | Out-Null }
+          $package = "$env:RUNNER_TEMP\claude-package"
+          New-Item -ItemType Directory -Path "$package\app" -Force | Out-Null
+          Copy-Item 'C:\Program Files\Git\git-bash.exe' "$package\app\Claude.exe"
+          function global:Get-AppxPackage { [pscustomobject]@{ InstallLocation = "$env:RUNNER_TEMP\claude-package" } }
+          .\software\tests\install.test.ps1
+          # A failed check throws before this line; the leftover code comes from the test's fake command.
+          exit 0
