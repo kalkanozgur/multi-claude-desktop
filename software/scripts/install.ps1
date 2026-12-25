@@ -6,6 +6,10 @@ param(
     # Icon colour per name (#RRGGBB), same order as -Name. Missing or empty entries take the next palette colour.
     [AllowEmptyString()][string[]]$Color,
     [switch]$NoCli,
+    # No own notifications for the Code tab of the new accounts (and no hook in the Claude Code settings).
+    [switch]$NoNotify,
+    [string]$RegistryRoot = 'HKCU:\Software\Classes',
+    [string]$ClaudeSettings = "$HOME\.claude\settings.json",
     [string[]]$ShortcutDir = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')),
     [string]$BinDir = "$env:LOCALAPPDATA\Microsoft\WindowsApps",
     [string]$DataDir = "$env:LOCALAPPDATA\multi-claude-desktop"
@@ -24,6 +28,9 @@ $text = @{
     More      = 'One more (optional):'
     Cli       = 'Also add terminal commands for Claude Code (claude-work ...)'
     Install   = 'Install'
+    Notify    = 'Code tab notifications per account (adds a hook to Claude Code settings)'
+    NotifyFailed = 'Notifications were not set up:'
+    NotifyOff = "Turn off Claude's own notifications in each new account's window, or you get two."
     Color     = 'Icon colour'
     BadColor  = 'Colour must look like #3B82F6:'
     NoCompiler = 'The C# compiler of .NET Framework 4 was not found; it is part of Windows 10 and 11.'
@@ -44,6 +51,9 @@ if ((Get-UICulture).TwoLetterISOLanguageName -eq 'tr' -or (Get-Culture).TwoLette
         More      = 'Bir tane daha (isteğe bağlı):'
         Cli       = 'Claude Code için terminal komutları da ekle (claude-work ...)'
         Install   = 'Kur'
+        Notify    = 'Hesaba özel Code bildirimi (Claude Code ayarlarına kanca ekler)'
+        NotifyFailed = 'Bildirimler kurulamadı:'
+        NotifyOff = "Her yeni hesabın penceresinde Claude'un kendi bildirimlerini kapat, yoksa çift gelir."
         Color     = 'Simge rengi'
         BadColor  = 'Renk #3B82F6 biçiminde olmalı:'
         NoCompiler = '.NET Framework 4 C# derleyicisi bulunamadı; Windows 10 ve 11 ile gelir.'
@@ -144,7 +154,45 @@ function Write-Icon($Images, [string]$Path) {
     [IO.File]::WriteAllBytes($Path, $stream.ToArray())
 }
 
-function Install-Account($Accounts, [bool]$Cli) {
+# A toast identity (name, icon) and a link that opens the account when the toast is clicked.
+function Register-Notification($Account, [string]$Id, [string]$ProfileDir, [string]$Icon, [string]$Launcher) {
+    $app = "$RegistryRoot\AppUserModelId\$Id"
+    $protocol = "multiclaude-$($Account.Slug)"
+    $key = "$RegistryRoot\$protocol"
+    New-Item -Path $app, "$key\shell\open\command" -Force | Out-Null
+    Set-ItemProperty -LiteralPath $app -Name DisplayName -Value "Claude ($($Account.Label))"
+    if (Test-Path -LiteralPath $Icon) { Set-ItemProperty -LiteralPath $app -Name IconUri -Value $Icon }
+    Set-ItemProperty -LiteralPath $app -Name ProfileDir -Value $ProfileDir
+    Set-ItemProperty -LiteralPath $app -Name Protocol -Value $protocol
+    Set-ItemProperty -LiteralPath $key -Name '(default)' -Value "URL:$protocol"
+    Set-ItemProperty -LiteralPath $key -Name 'URL Protocol' -Value ''
+    # No %1: nothing from the link reaches the command line.
+    Set-ItemProperty -LiteralPath "$key\shell\open\command" -Name '(default)' -Value "`"$Launcher`" $Id `"$ProfileDir`" `"$Icon`""
+}
+
+# Adds notify.ps1 to the Notification and Stop hooks, keeping everything already in the settings.
+function Add-NotifyHook([string]$Script) {
+    $command = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$($Script.Replace('\', '/'))`""
+    $json = if (Test-Path -LiteralPath $ClaudeSettings) { Get-Content -LiteralPath $ClaudeSettings -Raw -Encoding UTF8 }
+    # Throws on a file that is not valid JSON, so it is never overwritten.
+    $settings = if ("$json".Trim()) { $json | ConvertFrom-Json } else { [pscustomobject]@{} }
+    if (-not $settings.hooks) { $settings | Add-Member -NotePropertyName hooks -NotePropertyValue ([pscustomobject]@{}) -Force }
+    $changed = $false
+    foreach ($name in 'Notification', 'Stop') {
+        $entries = @($settings.hooks.$name | Where-Object { $_ })
+        if ($entries | ForEach-Object { $_.hooks } | Where-Object { $_.command -eq $command }) { continue }
+        $entry = [pscustomobject]@{ hooks = @([pscustomobject]@{ type = 'command'; command = $command; async = $true }) }
+        $settings.hooks | Add-Member -NotePropertyName $name -NotePropertyValue @($entries + $entry) -Force
+        $changed = $true
+    }
+    if (-not $changed) { return }
+    New-Item -ItemType Directory -Force -Path (Split-Path $ClaudeSettings) | Out-Null
+    $backup = "$ClaudeSettings.before-multi-claude"
+    if ($json -and -not (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $ClaudeSettings -Destination $backup }
+    [IO.File]::WriteAllText($ClaudeSettings, ($settings | ConvertTo-Json -Depth 100))
+}
+
+function Install-Account($Accounts, [bool]$Cli, [bool]$Notify) {
     # The alias stays the same across Claude updates; the WindowsApps package path does not.
     $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\claude-desktop.exe"
     if (-not (Test-Path -LiteralPath $alias)) { throw $text.NoClaude }
@@ -156,7 +204,7 @@ function Install-Account($Accounts, [bool]$Cli) {
     # Without an icon the shortcuts still work, so a failure here must not stop the setup.
     try { $images = @(Get-ClaudeIconImage) } catch { Write-Warning "icon: $_" }
 
-    $created = @(); $skipped = @()
+    $created = @(); $skipped = @(); $notified = $false; $notifyError = $null
     $shell = New-Object -ComObject WScript.Shell
     foreach ($account in $Accounts) {
         $icon = Join-Path $DataDir 'claude.ico'
@@ -185,6 +233,21 @@ function Install-Account($Accounts, [bool]$Cli) {
             Rename-Item -LiteralPath $temp -NewName (Split-Path $final -Leaf)
             $created += $final
         }
+        if ($Notify -and $account.IsNew) {
+            # An existing shortcut may use another profile folder or icon (set up by hand, or renamed): follow it.
+            $target = $profileDir; $targetIcon = $icon
+            $existing = Join-Path $ShortcutDir[0] "Claude ($($account.Label)).lnk"
+            if (Test-Path -LiteralPath $existing) {
+                $copy = Join-Path $DataDir 'read-tmp.lnk'
+                Copy-Item -LiteralPath $existing -Destination $copy -Force
+                $arguments = $shell.CreateShortcut($copy).Arguments
+                Remove-Item -LiteralPath $copy
+                if ($arguments -match '^\S+ "([^"]+)" "([^"]+)"$') { $target = $Matches[1]; $targetIcon = $Matches[2] }
+                elseif ($arguments -match '--user-data-dir="([^"]+)"') { $target = $Matches[1] }
+            }
+            try { Register-Notification $account $id $target $targetIcon $launcher; $notified = $true }
+            catch { $notifyError = "$_" }
+        }
         if ($Cli) {
             $command = Join-Path $BinDir "claude-$($account.Slug).cmd"
             if (Test-Path -LiteralPath $command) { $skipped += $command; continue }
@@ -195,15 +258,23 @@ function Install-Account($Accounts, [bool]$Cli) {
             $created += $command
         }
     }
-    [pscustomobject]@{ Created = $created; Skipped = $skipped }
+    if ($notified) {
+        try {
+            $script = Join-Path $DataDir 'notify.ps1'
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'notify.ps1') -Destination $script -Force
+            Add-NotifyHook $script
+        } catch { $notifyError = "$_"; $notified = $false }
+    }
+    if ($notifyError) { Write-Warning "notifications: $notifyError" }
+    [pscustomobject]@{ Created = $created; Skipped = $skipped; Notified = $notified; NotifyError = $notifyError }
 }
 
-if (-not $gui) { return Install-Account (Get-Account $Name $Color) (-not $NoCli) }
+if (-not $gui) { return Install-Account (Get-Account $Name $Color) (-not $NoCli) (-not $NoNotify) }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object Windows.Forms.Form -Property @{
-    Text = $title; AutoScaleMode = 'Font'; Font = (New-Object Drawing.Font 'Segoe UI', 10); ClientSize = (New-Object Drawing.Size 460, 370)
+    Text = $title; AutoScaleMode = 'Font'; Font = (New-Object Drawing.Font 'Segoe UI', 10); ClientSize = (New-Object Drawing.Size 460, 398)
     FormBorderStyle = 'FixedDialog'; MaximizeBox = $false; StartPosition = 'CenterScreen'
 }
 $form.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = $text.Intro; Left = 16; Top = 14; Width = 428; Height = 44 }))
@@ -234,18 +305,21 @@ $boxes = foreach ($caption in $text.First, $text.Other, $text.More, $text.More) 
     $row++
 }
 $cliBox = New-Object Windows.Forms.CheckBox -Property @{ Text = $text.Cli; Left = 16; Top = $top; Width = 428; Height = 24; Checked = [bool](Get-Command claude -ErrorAction SilentlyContinue) }
-$button = New-Object Windows.Forms.Button -Property @{ Text = $text.Install; Left = 324; Top = $top + 32; Width = 120; Height = 34 }
-$form.Controls.AddRange(@($cliBox, $button))
+$notifyBox = New-Object Windows.Forms.CheckBox -Property @{ Text = $text.Notify; Left = 16; Top = $top + 28; Width = 428; Height = 24; Checked = $true }
+$button = New-Object Windows.Forms.Button -Property @{ Text = $text.Install; Left = 324; Top = $top + 60; Width = 120; Height = 34 }
+$form.Controls.AddRange(@($cliBox, $notifyBox, $button))
 $form.AcceptButton = $button
 $form.Add_Shown({ $boxes[1].Select() })
 $button.Add_Click({
     try {
         $colors = @('') + @($swatches | ForEach-Object { '#{0:X2}{1:X2}{2:X2}' -f $_.BackColor.R, $_.BackColor.G, $_.BackColor.B })
         $accounts = @(Get-Account ($boxes | ForEach-Object { $_.Text }) $colors)
-        $result = Install-Account $accounts $cliBox.Checked
+        $result = Install-Account $accounts $cliBox.Checked $notifyBox.Checked
         $message = ''
         if ($result.Created) { $message += "$($text.Created)`n" + (($result.Created | Split-Path -Leaf | Select-Object -Unique) -join "`n") + "`n`n" }
         if ($result.Skipped) { $message += "$($text.Skipped)`n" + (($result.Skipped | Split-Path -Leaf | Select-Object -Unique) -join "`n") + "`n`n" }
+        if ($result.Notified) { $message += "$($text.NotifyOff)`n`n" }
+        if ($result.NotifyError) { $message += "$($text.NotifyFailed) $($result.NotifyError)`n`n" }
         if ([Windows.Forms.MessageBox]::Show($form, $message + $text.OpenNow, $title, 'YesNo', 'Information') -eq 'Yes') {
             foreach ($account in $accounts | Where-Object { $_.IsNew }) { Invoke-Item -LiteralPath (Join-Path $ShortcutDir[0] "Claude ($($account.Label)).lnk") }
         }
