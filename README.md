@@ -24,6 +24,7 @@ For an account named `work`:
 |---|---|
 | Shortcut **Claude (work)** with a coloured icon | Desktop and Start menu |
 | Its own taskbar button, which you can pin | Taskbar |
+| Code tab notifications with the account's name and icon (optional) | `HKCU\Software\Classes\AppUserModelId\MultiClaude.work` and `HKCU\Software\Classes\multiclaude-work`; hooks in `%USERPROFILE%\.claude\settings.json` |
 | Launcher and icons | `%LOCALAPPDATA%\multi-claude-desktop` |
 | Desktop profile (sign-in, app data) | `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude-profile-work` |
 | Terminal command `claude-work` (optional) | `%LOCALAPPDATA%\Microsoft\WindowsApps\claude-work.cmd` |
@@ -32,6 +33,14 @@ For an account named `work`:
 - The account already open in Claude keeps its normal profile, icon and taskbar button. If you name it too, it gets a shortcut and a command like the others.
 - `claude-work` needs [Claude Code](https://claude.com/claude-code). The first run asks you to sign in.
 - To add an account later, run `install.cmd` again. Existing shortcuts and commands are never overwritten.
+
+## Notifications
+A click on one of Claude's own notifications opens the normal account, whichever window sent it. For the **Code tab** of the new accounts, setup therefore adds its own notification (`notify.ps1`, run by the `Notification` and `Stop` hooks in your Claude Code settings): it carries the account's name and icon colour, and a click opens that account. It stays quiet while that window is in front.
+
+- Turn off Claude's own notifications in each new account's window, or you get two.
+- Chat and Cowork notifications are not covered.
+- The click brings the window to the front, not the particular session.
+- Your previous settings are kept in `settings.json.before-multi-claude`. Untick the box in setup (or use `-NoNotify`) to skip all of this.
 
 ## Good to know
 - **The Code tab is shared.** The Code tab of every desktop window uses the same `%USERPROFILE%\.claude` folder, so memory and session history are not separated by account. The terminal commands are separated.
@@ -42,7 +51,7 @@ For an account named `work`:
 - Accounts set up with an earlier version keep their old shortcut. Delete it and run `install.cmd` again to get the coloured one; the sign-in stays.
 
 ## Uninstall
-Close the account's window, then delete the items in the table above for that account, and `%LOCALAPPDATA%\multi-claude-desktop` (launcher and icons).
+Close the account's window, then delete the items in the table above for that account, and `%LOCALAPPDATA%\multi-claude-desktop` (launcher and icons). In `%USERPROFILE%\.claude\settings.json`, remove only the two hook entries that mention `notify.ps1`.
 
 ## Development
 Works with Windows PowerShell 5.1 and PowerShell 7. The test uses a temporary folder and prints `OK`:

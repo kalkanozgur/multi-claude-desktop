@@ -24,6 +24,7 @@ Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterir
 |---|---|
 | Renkli simgeli **Claude (work)** kısayolu | Masaüstü ve Başlat menüsü |
 | Sabitlenebilen kendi görev çubuğu düğmesi | Görev çubuğu |
+| Hesabın adı ve simgesiyle Code sekmesi bildirimi (isteğe bağlı) | `HKCU\Software\Classes\AppUserModelId\MultiClaude.work` ve `HKCU\Software\Classes\multiclaude-work`; `%USERPROFILE%\.claude\settings.json` içindeki kancalar |
 | Başlatıcı ve simgeler | `%LOCALAPPDATA%\multi-claude-desktop` |
 | Masaüstü profili (giriş, uygulama verisi) | `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude-profile-work` |
 | `claude-work` terminal komutu (isteğe bağlı) | `%LOCALAPPDATA%\Microsoft\WindowsApps\claude-work.cmd` |
@@ -32,6 +33,14 @@ Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterir
 - Claude'da zaten açık olan hesap normal profilinde, simgesinde ve görev çubuğu düğmesinde kalır. Ona da isim verirsen diğerleri gibi kısayolu ve komutu olur.
 - `claude-work` için [Claude Code](https://claude.com/claude-code) gerekir. İlk çalıştırmada giriş ister.
 - Sonradan hesap eklemek için `install.cmd`'yi tekrar çalıştır. Var olan kısayol ve komutların üzerine yazılmaz.
+
+## Bildirimler
+Claude'un kendi bildirimine tıklayınca, hangi pencere göndermiş olursa olsun normal hesap açılır. Bu yüzden kurulum, yeni hesapların **Code sekmesi** için kendi bildirimini ekler (Claude Code ayarlarındaki `Notification` ve `Stop` kancalarının çalıştırdığı `notify.ps1`): hesabın adını ve simge rengini taşır, tıklayınca o hesabı açar. O pencere zaten öndeyse susar.
+
+- Her yeni hesabın penceresinde Claude'un kendi bildirimlerini kapat, yoksa çift gelir.
+- Sohbet ve Cowork bildirimleri kapsam dışıdır.
+- Tıklama pencereyi öne getirir, ilgili oturuma gitmez.
+- Önceki ayarların `settings.json.before-multi-claude` dosyasında durur. Kurulumdaki kutuyu kaldır (ya da `-NoNotify` kullan), hiçbiri yapılmaz.
 
 ## Bilinmesi gerekenler
 - **Code sekmesi ortaktır.** Her masaüstü penceresinin Code sekmesi aynı `%USERPROFILE%\.claude` klasörünü kullanır; hafıza ve oturum geçmişi hesaplara göre ayrılmaz. Terminal komutları ayrıdır.
@@ -42,7 +51,7 @@ Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterir
 - Önceki sürümle kurulan hesapların eski kısayolu kalır. Renkli olanı için eski kısayolu sil ve `install.cmd`'yi tekrar çalıştır; giriş kaybolmaz.
 
 ## Kaldırma
-Hesabın penceresini kapat, yukarıdaki tabloda o hesaba ait olanları ve `%LOCALAPPDATA%\multi-claude-desktop` klasörünü (başlatıcı ve simgeler) sil.
+Hesabın penceresini kapat, yukarıdaki tabloda o hesaba ait olanları ve `%LOCALAPPDATA%\multi-claude-desktop` klasörünü (başlatıcı ve simgeler) sil. `%USERPROFILE%\.claude\settings.json` içinden yalnız `notify.ps1` geçen iki kanca girdisini kaldır.
 
 ## Geliştirme
 Windows PowerShell 5.1 ve PowerShell 7 ile çalışır. Test geçici klasör kullanır ve `OK` yazar:

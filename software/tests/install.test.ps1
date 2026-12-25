@@ -5,7 +5,11 @@ $root = Join-Path ([IO.Path]::GetTempPath()) "multi-claude-test-$PID"
 $links = Join-Path $root 'links'; $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Path $links, $bin | Out-Null
 $install = "$PSScriptRoot\..\scripts\install.ps1"
-$common = @{ ShortcutDir = $links; BinDir = $bin; DataDir = (Join-Path $root 'data') }
+$registry = "HKCU:\Software\multi-claude-test-$PID"
+$settings = Join-Path $root 'settings.json'
+$common = @{ ShortcutDir = $links; BinDir = $bin; DataDir = (Join-Path $root 'data'); RegistryRoot = $registry; ClaudeSettings = $settings }
+# What the user already had in the settings must survive.
+Set-Content -LiteralPath $settings -Encoding UTF8 -Value '{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}'
 function Assert($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 function Assert-Fails([string[]]$Names, [string[]]$Colors) {
     $failed = $false
@@ -73,7 +77,35 @@ try {
 
     $again = & $install -Name @('Me', 'İş Hesabı', '', 'ışık') @common
     Assert ($again.Created.Count -eq 0 -and $again.Skipped.Count -eq 6) 'second run must not change anything'
+    $json = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
+    Assert ($json.model -eq 'x' -and $json.hooks.Stop.Count -eq 2 -and $json.hooks.Stop[0].hooks[0].command -eq 'mine') 'existing settings changed'
+    Assert (@($json.hooks.Notification).Count -eq 1) 'the hook must be added exactly once'
+    Assert (Test-Path -LiteralPath "$settings.before-multi-claude") 'no backup of the settings'
+    Assert (-not (Test-Path "$registry\AppUserModelId\MultiClaude.me")) 'the first account must keep Claude''s own notifications'
+    $open = (Get-ItemProperty -LiteralPath "$registry\multiclaude-is-hesabi\shell\open\command").'(default)'
+    Assert ($open -eq "`"$($work.TargetPath)`" $($work.Arguments)") "wrong click command: $open"
+
+    # The hook script: our toast for an extra account, nothing for the normal one.
+    function Send-Hook([string]$Profile) {
+        $env:CLAUDE_CODE_EXECPATH = "C:\x\$Profile\claude-code\1\claude.exe"
+        '{"hook_event_name":"Notification","message":"Needs <you> & more","cwd":"C:\\p\\demo"}' |
+            powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $data 'notify.ps1') -RegistryRoot $registry -DryRun
+    }
+    $oldExe = $env:CLAUDE_CODE_EXECPATH; $oldEntry = $env:CLAUDE_CODE_ENTRYPOINT
+    try {
+        $env:CLAUDE_CODE_ENTRYPOINT = 'claude-desktop'
+        $toast = [xml](Send-Hook 'Claude-profile-is-hesabi')
+        Assert ($toast.toast.launch -eq 'multiclaude-is-hesabi:') "wrong link: $($toast.toast.launch)"
+        Assert ($toast.toast.visual.binding.text[1] -eq 'Needs <you> & more') 'message lost'
+        Assert (-not (Send-Hook 'Claude-Data')) 'the normal account must stay silent'
+    } finally { $env:CLAUDE_CODE_EXECPATH = $oldExe; $env:CLAUDE_CODE_ENTRYPOINT = $oldEntry }
+
+    # A broken settings file is reported, never overwritten.
+    Set-Content -LiteralPath $settings -Value '{ broken'
+    $broken = & $install -Name @('Me', 'İş Hesabı') @common 3>$null
+    Assert ($broken.NotifyError -and (Get-Content -LiteralPath $settings -Raw).Trim() -eq '{ broken') 'broken settings were touched'
     'OK'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force
+    Remove-Item -LiteralPath $registry -Recurse -Force -ErrorAction SilentlyContinue
 }
