@@ -32,6 +32,7 @@ For an account named `work`:
 - The account already open in Claude keeps its normal profile, icon and taskbar button. If you name it too, it gets a shortcut and a command like the others.
 - `claude-work` needs [Claude Code](https://claude.com/claude-code). The first run asks you to sign in.
 - To add an account later, run `install.cmd` again. Existing shortcuts and commands are never overwritten.
+- To keep the desktop profiles on another drive, run the script from PowerShell instead of `install.cmd`: `powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -Name '', work -ProfileRoot D:\claude`.
 
 ## Good to know
 - **The Code tab is shared.** The Code tab of every desktop window uses the same `%USERPROFILE%\.claude` folder, so memory and session history are not separated by account. The terminal commands are separated.

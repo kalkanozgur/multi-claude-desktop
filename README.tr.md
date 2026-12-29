@@ -32,6 +32,7 @@ Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterir
 - Claude'da zaten açık olan hesap normal profilinde, simgesinde ve görev çubuğu düğmesinde kalır. Ona da isim verirsen diğerleri gibi kısayolu ve komutu olur.
 - `claude-work` için [Claude Code](https://claude.com/claude-code) gerekir. İlk çalıştırmada giriş ister.
 - Sonradan hesap eklemek için `install.cmd`'yi tekrar çalıştır. Var olan kısayol ve komutların üzerine yazılmaz.
+- Masaüstü profillerini başka bir sürücüde tutmak için `install.cmd` yerine betiği PowerShell'den çalıştır: `powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -Name '', work -ProfileRoot D:\claude`.
 
 ## Bilinmesi gerekenler
 - **Code sekmesi ortaktır.** Her masaüstü penceresinin Code sekmesi aynı `%USERPROFILE%\.claude` klasörünü kullanır; hafıza ve oturum geçmişi hesaplara göre ayrılmaz. Terminal komutları ayrıdır.
