@@ -8,7 +8,9 @@ param(
     [switch]$NoCli,
     [string[]]$ShortcutDir = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')),
     [string]$BinDir = "$env:LOCALAPPDATA\Microsoft\WindowsApps",
-    [string]$DataDir = "$env:LOCALAPPDATA\multi-claude-desktop"
+    [string]$DataDir = "$env:LOCALAPPDATA\multi-claude-desktop",
+    # Parent folder of the new accounts' desktop profiles (Claude-profile-<name>), e.g. on another drive.
+    [string]$ProfileRoot = $env:APPDATA
 )
 $ErrorActionPreference = 'Stop'
 $gui = -not $PSBoundParameters.ContainsKey('Name')
@@ -168,7 +170,7 @@ function Install-Account($Accounts, [bool]$Cli) {
             Write-Icon $pngs $icon
         }
         $id = "MultiClaude.$($account.Slug)"
-        $profileDir = "$env:APPDATA\Claude-profile-$($account.Slug)"
+        $profileDir = Join-Path $ProfileRoot "Claude-profile-$($account.Slug)"
         foreach ($dir in $ShortcutDir) {
             $final = Join-Path $dir "Claude ($($account.Label)).lnk"
             if (Test-Path -LiteralPath $final) { $skipped += $final; continue }

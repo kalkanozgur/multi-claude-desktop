@@ -15,7 +15,7 @@ Windows 11 ve en az bir kez açılmış, güncel (MSIX) [Claude Desktop](https:/
 
 Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterirse **Ek bilgi → Yine de çalıştır** de. Betikler kısa, önce okuyabilirsin.
 
-**Giriş:** e-posta ile devam et ve gelen kodu yaz. Windows `claude://` bağlantısını tek bir pencereye verdiği için tarayıcıyla giriş (Google, SSO) öteki Claude penceresine dönebilir.
+**Giriş:** e-posta ile devam et ve gelen kodu yaz. E-postada yalnız **Sign in** düğmesi varsa ona tıkla; tarayıcı Claude'u açmak isteyince **İptal** de, sayfa kodu gösterir. Aç dersen ya da tarayıcıyla giriş (Google, SSO) yaparsan Windows `claude://` bağlantısını tek bir pencereye verdiği için giriş öteki Claude penceresine düşebilir.
 
 ## Ne kurulur
 `work` adlı bir hesap için:
@@ -32,6 +32,7 @@ Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterir
 - Claude'da zaten açık olan hesap normal profilinde, simgesinde ve görev çubuğu düğmesinde kalır. Ona da isim verirsen diğerleri gibi kısayolu ve komutu olur.
 - `claude-work` için [Claude Code](https://claude.com/claude-code) gerekir. İlk çalıştırmada giriş ister.
 - Sonradan hesap eklemek için `install.cmd`'yi tekrar çalıştır. Var olan kısayol ve komutların üzerine yazılmaz.
+- Masaüstü profillerini başka bir sürücüde tutmak için `install.cmd` yerine betiği PowerShell'den çalıştır: `powershell -ExecutionPolicy Bypass -File software\scripts\install.ps1 -Name '', work -ProfileRoot D:\claude`.
 
 ## Bilinmesi gerekenler
 - **Code sekmesi ortaktır.** Her masaüstü penceresinin Code sekmesi aynı `%USERPROFILE%\.claude` klasörünü kullanır; hafıza ve oturum geçmişi hesaplara göre ayrılmaz. Terminal komutları ayrıdır.

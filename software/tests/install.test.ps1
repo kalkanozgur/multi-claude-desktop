@@ -73,6 +73,12 @@ try {
 
     $again = & $install -Name @('Me', 'İş Hesabı', '', 'ışık') @common
     Assert ($again.Created.Count -eq 0 -and $again.Skipped.Count -eq 6) 'second run must not change anything'
+
+    # The profile can live elsewhere, for example on another drive.
+    $profiles = Join-Path $root 'profiles'
+    & $install -Name @('', 'Moved') -ProfileRoot $profiles @common | Out-Null
+    $moved = Read-Link 'Moved'
+    Assert ($moved.Arguments -eq "MultiClaude.moved `"$profiles\Claude-profile-moved`" `"$data\claude-moved.ico`"") "wrong arguments with -ProfileRoot: $($moved.Arguments)"
     'OK'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force
