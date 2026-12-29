@@ -15,7 +15,7 @@ Windows 11 ve en az bir kez açılmış, güncel (MSIX) [Claude Desktop](https:/
 
 Yönetici izni gerekmez. Windows "bilgisayarınızı korudu" uyarısı gösterirse **Ek bilgi → Yine de çalıştır** de. Betikler kısa, önce okuyabilirsin.
 
-**Giriş:** e-posta ile devam et ve gelen kodu yaz. Windows `claude://` bağlantısını tek bir pencereye verdiği için tarayıcıyla giriş (Google, SSO) öteki Claude penceresine dönebilir.
+**Giriş:** e-posta ile devam et ve gelen kodu yaz. E-postada yalnız **Sign in** düğmesi varsa ona tıkla; tarayıcı Claude'u açmak isteyince **İptal** de, sayfa kodu gösterir. Aç dersen ya da tarayıcıyla giriş (Google, SSO) yaparsan Windows `claude://` bağlantısını tek bir pencereye verdiği için giriş öteki Claude penceresine düşebilir.
 
 ## Ne kurulur
 `work` adlı bir hesap için:
